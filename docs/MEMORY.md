@@ -10,7 +10,7 @@ pull the next task into "Current Task."
 
 ## Current Status
 
-TASK-010 passed validation with notes on 2026-11-26 and is committed on `feat/teacher-shell` (not pushed, no PR yet). TASK-011 is next. All 180 API tests, 53 web tests, 132 shared tests, the 6 e2e tests, lint, typecheck and build pass with local Postgres running.
+TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in PR #12. TASK-011 is in progress with `/guide-task`. All 180 API tests, 53 web tests, 132 shared tests, the 6 e2e tests, lint, typecheck and build pass with local Postgres running.
 
 ## Completed
 
@@ -28,7 +28,16 @@ TASK-010 passed validation with notes on 2026-11-26 and is committed on `feat/te
 
 ## Current Task
 
-TASK-011 — Question bank API for multiple choice and true/false. Stories and decisions are saved in TASKS.md. Not started.
+TASK-011 — Question bank API for multiple choice and true/false. Stories and decisions are saved in TASKS.md.
+
+**Guided (/guide-task, learning):**
+- [x] 1. Precise validation paths: failing tests in `hardening.test.ts`, then extend `unwrap`/`fieldPath` (criterion 3)
+- [ ] 2. Shared list schema and stored-row parsing (criteria 6, 7, 9)
+- [ ] 3. Create: service, `POST` route, mount, tests (criteria 1, 2, 4, 5, 11)
+- [ ] 4. List and get: order, archived hidden, identical 404s, bad row is a 500 (criteria 6, 7, 9)
+- [ ] 5. Update: `PUT`, type-change rejection, `updated_at` (criteria 5, 8, 9)
+- [ ] 6. Isolation cases in `teacher-isolation.test.ts` (criteria 9, 10)
+- [ ] 7. Remaining cases and docs: caps, `<img onerror>`, no echo, TEST_PLAN and ARCHITECTURE notes (criteria 2, 5, 7, 9, 12)
 
 ## Known Issues
 
@@ -101,4 +110,4 @@ TASK-011 — Question bank API for multiple choice and true/false. Stories and d
 
 ## Next Step
 
-Push `feat/teacher-shell` and open the PR for TASK-010 when you're ready. Then `/implement-task TASK-011`; its criteria already cover extending `validate.ts`'s union walk and keeping `updated_at` current (`.$onUpdate` or the service) (see the TASK-005 and TASK-007 entries). Still open from TASK-006: confirm `Secret scan` fails on a throwaway branch with a fabricated token, and that CI is green on `main`.
+`/guide-task TASK-011`; its criteria already cover extending `validate.ts`'s union walk and keeping `updated_at` current (`.$onUpdate` or the service) (see the TASK-005 and TASK-007 entries). Still open from TASK-006: confirm `Secret scan` fails on a throwaway branch with a fabricated token, and that CI is green on `main`.
