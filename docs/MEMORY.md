@@ -32,7 +32,7 @@ TASK-011 — Question bank API for multiple choice and true/false. Stories and d
 
 **Guided (/guide-task, learning):**
 - [x] 1. Precise validation paths: failing tests in `hardening.test.ts`, then extend `unwrap`/`fieldPath` (criterion 3)
-- [ ] 2. Shared list schema and stored-row parsing (criteria 6, 7, 9)
+- [x] 2. Shared list schema and stored-row parsing (criteria 6, 7, 9)
 - [ ] 3. Create: service, `POST` route, mount, tests (criteria 1, 2, 4, 5, 11)
 - [ ] 4. List and get: order, archived hidden, identical 404s, bad row is a 500 (criteria 6, 7, 9)
 - [ ] 5. Update: `PUT`, type-change rejection, `updated_at` (criteria 5, 8, 9)
