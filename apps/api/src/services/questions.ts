@@ -3,11 +3,15 @@ import {
   type ChoiceOptions,
   type CreateQuestionBody,
   type TeacherQuestion,
+  type TeacherQuestionList,
   TRUE_FALSE_OPTIONS,
   teacherQuestionSchema,
 } from "@gradelink/shared";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "../db/client.ts";
 import { questions } from "../db/schema.ts";
+import { notFoundError } from "../errors.ts";
+import { findOwned } from "./owned.ts";
 
 type QuestionRow = typeof questions.$inferSelect;
 // The two JSONB columns a body becomes: options for students, the answer key for the grader.
@@ -82,4 +86,27 @@ export async function createQuestion(
 
     return toTeacherQuestion(row);
   });
+}
+
+export async function getQuestion(teacherId: string, id: string): Promise<TeacherQuestion> {
+  const row = await findOwned(questions, { teacherId, id });
+
+  // TASK-011 decision: an archived question is a 404, identical to a missing one, until TASK-029.
+  if (row.archivedAt !== null) {
+    throw notFoundError();
+  }
+
+  return toTeacherQuestion(row);
+}
+
+export async function listQuestions(teacherId: string): Promise<TeacherQuestionList> {
+  const rows = await db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.teacherId, teacherId), isNull(questions.archivedAt)))
+    // created_at ties within a transaction, so id keeps the order stable
+    .orderBy(desc(questions.createdAt), desc(questions.id));
+
+  // TASK-011 decision: one corrupt row throws, so the whole list fails rather than leaving it out.
+  return { questions: rows.map(toTeacherQuestion) };
 }
