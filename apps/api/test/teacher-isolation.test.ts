@@ -1,8 +1,13 @@
 // Cross-teacher isolation (SECURITY.md Teacher data isolation, BP-031). Every /api/teacher/*
 // route adds its cases to the "routes" block below in the task that builds it; see the note at
-// the top of support/teachers.ts. Until TASK-011 there are no real routes, so the harness and
-// expectNotFoundForOtherTeacher are proven against probe routes.
-import { uuidSchema } from "@gradelink/shared";
+// the top of support/teachers.ts. The harness and expectNotFoundForOtherTeacher are proven against
+// probe routes first, then used on the real ones, mounted as in production.
+import {
+  errorBodySchema,
+  teacherQuestionListSchema,
+  teacherQuestionSchema,
+  uuidSchema,
+} from "@gradelink/shared";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { Router } from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,16 +15,19 @@ import { z } from "zod";
 import { createApp } from "../src/app.ts";
 import { db, pool } from "../src/db/client.ts";
 import { questions, tests, user } from "../src/db/schema.ts";
+import { env } from "../src/env.ts";
 import { AppError, notFoundError } from "../src/errors.ts";
 import { currentTeacherId } from "../src/middleware/require-teacher.ts";
 import { validated } from "../src/middleware/validate.ts";
 import { createApiRouter } from "../src/routes/index.ts";
+import { createTeacherRouter } from "../src/routes/teacher/index.ts";
 import { findOwned } from "../src/services/owned.ts";
 import { listen } from "./support/server.ts";
 import {
   createTwoTeachers,
   expectNotFoundForOtherTeacher,
   TEACHER_EMAIL_DOMAIN,
+  type Teacher,
   type TeacherPair,
   withTwoTeachers,
 } from "./support/teachers.ts";
@@ -134,7 +142,7 @@ describe("cross-teacher isolation", () => {
   let teachers: TeacherPair;
 
   beforeAll(async () => {
-    const teacherRouter = Router();
+    const teacherRouter = createTeacherRouter();
     teacherRouter.use("/probe", probeRouter());
     server = await listen(createApp({ apiRouter: createApiRouter({ teacherRouter }) }));
     teachers = await createTwoTeachers(server.url);
@@ -338,6 +346,109 @@ describe("cross-teacher isolation", () => {
     });
   });
 
-  // Real routes add their cases here from TASK-011 on.
-  describe.todo("routes");
+  // Real routes add their cases here from TASK-011 on, one describe per resource.
+  describe("routes", () => {
+    describe("questions", () => {
+      const PATH = "/api/teacher/questions";
+      const trueFalse = { type: "true_false", prompt: "Owned by A", correctOptionId: "true" };
+
+      // Through the teacher's own POST, so each case also shows the owner's create works.
+      async function createAs(teacher: Teacher) {
+        const response = await teacher.request({ method: "POST", path: PATH, body: trueFalse });
+        expect(response.status).toBe(201);
+        return teacherQuestionSchema.parse(await response.json()).id;
+      }
+
+      async function findQuestion(id: string) {
+        const [row] = await db.select().from(questions).where(eq(questions.id, id));
+        return row;
+      }
+
+      function rowsOf(teacherId: string) {
+        return db.select().from(questions).where(eq(questions.teacherId, teacherId));
+      }
+
+      it("hides A's question from B on GET /:id", async () => {
+        const id = await createAs(teachers.a);
+
+        await expectNotFoundForOtherTeacher(teachers, id, (target) => ({
+          path: `${PATH}/${target}`,
+        }));
+      });
+
+      // Same type as the create: A's own PUT, which the helper sends last, must succeed.
+      it("stops B's PUT /:id from changing A's question", async () => {
+        const id = await createAs(teachers.a);
+
+        await expectNotFoundForOtherTeacher(
+          teachers,
+          id,
+          (target) => ({
+            method: "PUT",
+            path: `${PATH}/${target}`,
+            body: { ...trueFalse, prompt: "Changed by B" },
+          }),
+          { readOwned: () => findQuestion(id) },
+        );
+      });
+
+      it("leaves A's question out of B's list", async () => {
+        const id = await createAs(teachers.a);
+
+        const response = await teachers.b.request({ path: PATH });
+
+        expect(response.status).toBe(200);
+        const list = teacherQuestionListSchema.parse(await response.json());
+        expect(list.questions.map((question) => question.id)).not.toContain(id);
+      });
+
+      it("stores B's create as B's, leaving A's questions alone", async () => {
+        await createAs(teachers.a);
+        const before = await rowsOf(teachers.a.id);
+
+        const bId = await createAs(teachers.b);
+
+        expect(await rowsOf(teachers.a.id)).toEqual(before);
+        expect((await findQuestion(bId))?.teacherId).toBe(teachers.b.id);
+      });
+
+      // The attack: B asks for the new question to belong to A.
+      it("rejects B's create naming A as the owner", async () => {
+        await createAs(teachers.a);
+        const before = await rowsOf(teachers.a.id);
+
+        const response = await teachers.b.request({
+          method: "POST",
+          path: PATH,
+          body: { ...trueFalse, teacher_id: teachers.a.id },
+        });
+
+        expect(response.status).toBe(400);
+        expect(await rowsOf(teachers.a.id)).toEqual(before);
+      });
+
+      // A's real id, so the 401 can't be a 404 in disguise.
+      it.each([
+        ["GET", ""],
+        ["GET", "/:id"],
+        ["POST", ""],
+        ["PUT", "/:id"],
+      ])("answers 401 to %s %s when signed out", async (method, suffix) => {
+        const id = await createAs(teachers.a);
+        const hasBody = method === "POST" || method === "PUT";
+
+        const response = await fetch(`${server.url}${PATH}${suffix.replace(":id", id)}`, {
+          method,
+          headers: {
+            origin: env.BETTER_AUTH_URL,
+            ...(hasBody ? { "content-type": "application/json" } : {}),
+          },
+          ...(hasBody ? { body: JSON.stringify(trueFalse) } : {}),
+        });
+
+        expect(response.status).toBe(401);
+        expect(errorBodySchema.parse(await response.json()).error.code).toBe("UNAUTHENTICATED");
+      });
+    });
+  });
 });

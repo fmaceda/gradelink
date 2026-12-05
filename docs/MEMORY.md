@@ -36,7 +36,7 @@ TASK-011 — Question bank API for multiple choice and true/false. Stories and d
 - [x] 3. Create: service, `POST` route, mount, tests (criteria 1, 2, 4, 5, 11)
 - [x] 4. List and get: order, archived hidden, identical 404s, bad row is a 500 (criteria 6, 7, 9)
 - [x] 5. Update: `PUT`, type-change rejection, `updated_at` (criteria 5, 8, 9)
-- [ ] 6. Isolation cases in `teacher-isolation.test.ts` (criteria 9, 10)
+- [x] 6. Isolation cases in `teacher-isolation.test.ts` (criteria 9, 10)
 - [ ] 7. Remaining cases and docs: caps, `<img onerror>`, no echo, TEST_PLAN and ARCHITECTURE notes (criteria 2, 5, 7, 9, 12)
 
 ## Known Issues
