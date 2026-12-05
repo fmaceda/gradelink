@@ -394,10 +394,10 @@ Service and `/api/teacher/questions` routes: create, list, get, update, scoped b
 - an omitted `points` on PUT stores 1
 - true/false options fixed
 
-- [ ] Implement
-- [ ] Test
-- [ ] Review
-- [ ] Complete
+- [x] Implement
+- [x] Test
+- [x] Review
+- [x] Complete
 
 ### TASK-012: Question bank UI (list and editor)
 

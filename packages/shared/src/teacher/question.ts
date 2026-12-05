@@ -106,6 +106,12 @@ export const teacherQuestionSchema = z.discriminatedUnion("type", [
 ]);
 export type TeacherQuestion = z.infer<typeof teacherQuestionSchema>;
 
+// The teacher's bank. No pagination and no size cap (TASK-011 decision).
+export const teacherQuestionListSchema = z.strictObject({
+  questions: z.array(teacherQuestionSchema),
+});
+export type TeacherQuestionList = z.infer<typeof teacherQuestionListSchema>;
+
 // Request bodies. The API generates option ids, so the teacher sends text and a correct flag.
 const multipleChoiceBodySchema = z
   .strictObject({

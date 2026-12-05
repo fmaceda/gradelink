@@ -7,6 +7,7 @@ import {
   renameTestBodySchema,
   setTestQuestionsBodySchema,
   snapshotContentSchema,
+  teacherQuestionListSchema,
   teacherQuestionSchema,
   teacherTestSchema,
   updateQuestionBodySchema,
@@ -270,6 +271,37 @@ describe("stored question shapes", () => {
     ).toBe(false);
     expect(choiceAnswerKeySchema.safeParse({ correctOptionIds: ["a"] }).success).toBe(true);
     expect(choiceAnswerKeySchema.safeParse({ correctOptionIds: [] }).success).toBe(false);
+  });
+});
+
+describe("question list", () => {
+  it("parses an empty bank", () => {
+    expect(teacherQuestionListSchema.parse({ questions: [] })).toEqual({ questions: [] });
+  });
+
+  it("parses both types and keeps their order", () => {
+    const list = { questions: [storedTrueFalse(), storedMultipleChoice()] };
+    expect(teacherQuestionListSchema.parse(list)).toEqual(list);
+  });
+
+  it("rejects a list holding one corrupt question", () => {
+    const corrupt = storedMultipleChoice({ answerKey: { correctOptionIds: ["z"] } });
+    const result = teacherQuestionListSchema.safeParse({
+      questions: [storedTrueFalse(), corrupt],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects an unknown key on the list", () => {
+    const result = teacherQuestionListSchema.safeParse({ questions: [], total: 0 });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a question carrying archivedAt", () => {
+    const result = teacherQuestionListSchema.safeParse({
+      questions: [storedMultipleChoice({ archivedAt: null })],
+    });
+    expect(result.success).toBe(false);
   });
 });
 

@@ -27,6 +27,48 @@ class FakeDrizzleQueryError extends Error {
   }
 }
 
+// One field per schema kind the field-path walk must follow. `choice` declares `meta` in both
+// options with different shapes, so a walk that picks the wrong option echoes a record key.
+const labelSchema = z.strictObject({ label: z.string() });
+const schemaKindsBody = z
+  .strictObject({
+    union: z
+      .union([
+        // Lazy, so the walk must look through a wrapped option.
+        z.lazy(() => z.strictObject({ text: z.string().min(3) })),
+        z.strictObject({ counts: z.record(z.string(), z.number().min(1)) }),
+      ])
+      .optional(),
+    choice: z
+      .discriminatedUnion("kind", [
+        z.strictObject({ kind: z.literal("declared"), meta: labelSchema }),
+        z.strictObject({ kind: z.literal("record"), meta: z.record(z.string(), z.number()) }),
+      ])
+      .optional(),
+    tuple: z.tuple([z.string(), labelSchema]).optional(),
+    lazy: z.lazy(() => labelSchema).optional(),
+    // .catch() swallows its own failures, so only a refinement outside it can report a path inside.
+    caught: labelSchema.catch({ label: "fallback" }).optional(),
+    // `text` is ambiguous in both: a record key could be "text" too, and two options declare it.
+    mixed: z
+      .union([z.strictObject({ text: z.string() }), z.record(z.string(), z.number())])
+      .optional(),
+    shared: z
+      .union([z.strictObject({ text: z.string() }), z.strictObject({ text: labelSchema })])
+      .optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.caught?.label === "refused") {
+      ctx.addIssue({ code: "custom", message: "Refused.", path: ["caught", "label"] });
+    }
+    if (body.mixed?.text === "refused") {
+      ctx.addIssue({ code: "custom", message: "Refused.", path: ["mixed", "text"] });
+    }
+    if (body.shared?.text === "refused") {
+      ctx.addIssue({ code: "custom", message: "Refused.", path: ["shared", "text"] });
+    }
+  });
+
 // Probe routes standing in for the routers later tasks add.
 function probeRouter() {
   const router = Router();
@@ -77,6 +119,15 @@ function probeRouter() {
     "/probe/questions",
     validated(
       { body: createQuestionBodySchema, params: z.strictObject({}), query: z.strictObject({}) },
+      (_input, _req, res) => {
+        res.status(204).end();
+      },
+    ),
+  );
+  router.post(
+    "/probe/schema-kinds",
+    validated(
+      { body: schemaKindsBody, params: z.strictObject({}), query: z.strictObject({}) },
       (_input, _req, res) => {
         res.status(204).end();
       },
@@ -454,14 +505,14 @@ describe("API hardening baseline", () => {
       expect(JSON.stringify(error)).not.toContain("abc123");
     });
 
-    // validate.ts can't walk into a discriminated union yet, so every field under one is
-    // masked as body.*. That is vague but leaks nothing; TASK-011 extends the walk.
+    // Every branch of the body union is declared by the schema, so its keys are echoed. An unknown
+    // key is reported on the object that held it, without its name.
     it.each([
-      ["an unknown question type", { type: FAKE_TOKEN, prompt: "Pick one" }, ["body.*"]],
+      ["an unknown question type", { type: FAKE_TOKEN, prompt: "Pick one" }, ["body.type"]],
       [
         "a type that isn't built yet",
         { type: "short_answer", prompt: "Capital of France?" },
-        ["body.*"],
+        ["body.type"],
       ],
       [
         "a bad field inside a known type",
@@ -471,20 +522,122 @@ describe("API hardening baseline", () => {
           options: [{ text: FAKE_TOKEN, isCorrect: true }],
           [FAKE_SECRET]: FAKE_TOKEN,
         },
-        ["body", "body.*"],
+        ["body", "body.options", "body.prompt"],
       ],
-    ])("masks the fields of a discriminated-union body with %s", async (_label, body, fields) => {
+      [
+        "a bad nested option",
+        {
+          type: "multiple_choice",
+          prompt: "Pick one",
+          options: [
+            { text: "Paris", isCorrect: true },
+            { text: "", isCorrect: false },
+          ],
+        },
+        ["body.options.1.text"],
+      ],
+      [
+        "a bad field of the other type",
+        { type: "true_false", prompt: "Is it?", correctOptionId: FAKE_TOKEN },
+        ["body.correctOptionId"],
+      ],
+      ["an array instead of an object", [FAKE_TOKEN], ["body"]],
+    ])(
+      "names the declared fields of a discriminated-union body with %s",
+      async (_label, body, fields) => {
+        const response = await fetch(`${baseUrl}/api/probe/questions`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+        const error = await expectErrorBody(response, 400, "VALIDATION_ERROR");
+        expect(Object.keys(error.error.fields ?? {}).sort()).toEqual(fields);
+        const text = JSON.stringify(error);
+        expect(text).not.toContain(FAKE_TOKEN);
+        expect(text).not.toContain(FAKE_SECRET);
+      },
+    );
+
+    it("doesn't echo a key that only another option of the union declares", async () => {
       const response = await fetch(`${baseUrl}/api/probe/questions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          type: "multiple_choice",
+          prompt: "Pick one",
+          options: [
+            { text: "Paris", isCorrect: true },
+            { text: "Rome", isCorrect: false },
+          ],
+          correctOptionId: "true",
+        }),
+      });
+
+      const error = await expectErrorBody(response, 400, "VALIDATION_ERROR");
+      expect(error.error.fields).toEqual({ body: "Contains an unexpected field." });
+      expect(JSON.stringify(error)).not.toContain("correctOptionId");
+    });
+
+    it.each([
+      ["a union", { union: { text: "a" } }, ["body.union.text"]],
+      [
+        "a discriminated union",
+        { choice: { kind: "declared", meta: { label: 5 } } },
+        ["body.choice.meta.label"],
+      ],
+      ["a tuple", { tuple: ["a", { label: 5 }] }, ["body.tuple.1.label"]],
+      ["a lazy schema", { lazy: { label: 5 } }, ["body.lazy.label"]],
+      ["a caught schema", { caught: { label: "refused" } }, ["body.caught.label"]],
+    ])("names the declared field inside %s", async (_label, body, fields) => {
+      const response = await fetch(`${baseUrl}/api/probe/schema-kinds`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
 
       const error = await expectErrorBody(response, 400, "VALIDATION_ERROR");
-      expect(Object.keys(error.error.fields ?? {}).sort()).toEqual(fields);
-      const text = JSON.stringify(error);
-      expect(text).not.toContain(FAKE_TOKEN);
-      expect(text).not.toContain(FAKE_SECRET);
+      expect(Object.keys(error.error.fields ?? {})).toEqual(fields);
+    });
+
+    it.each([
+      ["a union", { union: { counts: { [FAKE_TOKEN]: 0 } } }, ["body.union.counts.*"]],
+      [
+        "a discriminated union",
+        { choice: { kind: "record", meta: { [FAKE_TOKEN]: "x" } } },
+        ["body.choice.meta.*"],
+      ],
+      // "label" is declared, but by the option this body didn't choose.
+      [
+        "a discriminated union, matching another option's key",
+        { choice: { kind: "record", meta: { label: "x" } } },
+        ["body.choice.meta.*"],
+      ],
+    ])("masks a client-chosen record key inside %s", async (_label, body, fields) => {
+      const response = await fetch(`${baseUrl}/api/probe/schema-kinds`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      const error = await expectErrorBody(response, 400, "VALIDATION_ERROR");
+      expect(Object.keys(error.error.fields ?? {})).toEqual(fields);
+      expect(JSON.stringify(error)).not.toContain(FAKE_TOKEN);
+    });
+
+    it.each([
+      ["a non-object option", { mixed: { text: "refused" } }, ["body.mixed.*"]],
+      ["the same key in two options", { shared: { text: "refused" } }, ["body.shared.*"]],
+    ])("masks an ambiguous key inside a union with %s", async (_label, body, fields) => {
+      const response = await fetch(`${baseUrl}/api/probe/schema-kinds`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+      const error = await expectErrorBody(response, 400, "VALIDATION_ERROR");
+      expect(Object.keys(error.error.fields ?? {})).toEqual(fields);
+      expect(JSON.stringify(error)).not.toContain("refused");
     });
 
     it("rejects a body on a route that takes none", async () => {
