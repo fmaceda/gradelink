@@ -10,7 +10,7 @@ pull the next task into "Current Task."
 
 ## Current Status
 
-TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in PR #12. TASK-011 is in progress with `/guide-task`. All 180 API tests, 53 web tests, 132 shared tests, the 6 e2e tests, lint, typecheck and build pass with local Postgres running.
+TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in PR #12. TASK-011 is implemented (guided) and awaits validation. All 265 API tests, 55 web tests, 137 shared tests, lint, typecheck and build pass with local Postgres running; the e2e tests weren't re-run.
 
 ## Completed
 
@@ -28,19 +28,12 @@ TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in 
 
 ## Current Task
 
-TASK-011 — Question bank API for multiple choice and true/false. Stories and decisions are saved in TASKS.md.
-
-**Guided (/guide-task, learning):**
-- [x] 1. Precise validation paths: failing tests in `hardening.test.ts`, then extend `unwrap`/`fieldPath` (criterion 3)
-- [x] 2. Shared list schema and stored-row parsing (criteria 6, 7, 9)
-- [x] 3. Create: service, `POST` route, mount, tests (criteria 1, 2, 4, 5, 11)
-- [x] 4. List and get: order, archived hidden, identical 404s, bad row is a 500 (criteria 6, 7, 9)
-- [x] 5. Update: `PUT`, type-change rejection, `updated_at` (criteria 5, 8, 9)
-- [x] 6. Isolation cases in `teacher-isolation.test.ts` (criteria 9, 10)
-- [ ] 7. Remaining cases and docs: caps, `<img onerror>`, no echo, TEST_PLAN and ARCHITECTURE notes (criteria 2, 5, 7, 9, 12)
+TASK-011 — Question bank API for multiple choice and true/false. Implemented; awaiting `/validate-task TASK-011`.
 
 ## Known Issues
 
+- [nit] TASK-011: the list tiebreak test (`questions.test.ts`, "breaks a created_at tie by id") inserts two tied rows, so without the `id` sort it still passes about one run in three. Insert five or more tied rows to make it reliable.
+- [nit] TASK-011: the rollback in `createQuestion` and `updateQuestion` (a row that fails the read-back parse) is only exercised by a temporary change, not by a committed test. A valid body can't produce a corrupt row through HTTP.
 - [minor] TASK-010: `express.static` in `apps/api/src/app.ts:77` still serves `/index.html` as a file, with the raw `__CSP_NONCE__` placeholder and no `Cache-Control: no-cache`. A visit to `/index.html` loads the SPA with a nonce that matches nothing, so the scroll lock is blocked again. Not a security hole. Fix: send `/index.html` to the templated handler before the static middleware, and add a test next to the nonce test in `app.test.ts`.
 - [minor] TASK-010: the entry chunk carries the teacher question schemas (confirmed: "Must name one of the question's options." is in `index-*.js`), because `lib/api.ts` imports the whole `@gradelink/shared/teacher` barrel. Fix: move the session and auth schemas to their own subpath (or `common`) so the entry pulls in only those. Check together with TASK-021's student-route bundle check.
 - [minor] TASK-010: `signUpError` in `apps/web/src/routes/auth/create-account.tsx:34` maps only four Better Auth codes. `INVALID_EMAIL` (Better Auth's email check can disagree with `z.email`) falls through to "Something went wrong". The `PASSWORD_TOO_SHORT` and `PASSWORD_TOO_LONG` branches have no test. Fix: map `INVALID_EMAIL` to an email field error, and test the two length codes.
@@ -58,7 +51,6 @@ TASK-011 — Question bank API for multiple choice and true/false. Stories and d
 
 - [minor] TASK-007: `pgErrorCode` in `apps/api/test/schema.test.ts:21` returns `undefined` both on success and for an error with no `code`. So the "accepts the four types", "accepts the three statuses" and "no unique index on positions" tests would pass on a non-Postgres failure. Fix: `await` the success cases directly, and keep `pgErrorCode` only for expected rejections.
 - [minor] TASK-007: the "stores the snapshot question key" test (`schema.test.ts:~344`) only re-asserts the helper's hardcoded `"q1"`, so it can't fail. Criterion 7 is a column-only check until TASK-016 builds snapshots. Drop the test, or have TASK-016 test that the publish service writes the same key in both places.
-- [minor] TASK-007: `updated_at` on `questions` and `tests` (`apps/api/src/db/schema.ts:~106`) has no `.$onUpdate(() => new Date())`, so a service that forgets to set it leaves a stale value. Add it to the `updatedAt()` helper (no migration needed, it's client-side) or record that services set it. TASK-011 at the latest.
 - [nit] TASK-007: the numeric round-trip uses `0.5`, which a float column would also store exactly. The column-type test is the real guard. Add `0.1` or `0.3333` to the round-trip.
 - [nit] TASK-007: `test_questions` has no index on `question_id`, and the composite primary key leads with `test_id`. A "which drafts use this question" lookup (archive, TASK-029) scans the table. Add the index then, or record skipping it. Not in BP-017's list.
 - [nit] TASK-007: `attempts.test_id` and `snapshot_id` are independent foreign keys, so a row could name another test's snapshot. TASK-019's submit service must load the snapshot by test. Note the invariant in ARCHITECTURE.md's keys paragraph.
@@ -83,7 +75,6 @@ TASK-011 — Question bank API for multiple choice and true/false. Stories and d
 - [minor] TASK-005: criterion 9 can't be verified by Claude. The owner says `TRUST_PROXY=0` is in their env files, and `git status` shows `.env.example` modified, but Claude's permission settings block reading `.env*` files. The owner should check the line is in `.env.example` before committing.
 - [minor] TASK-005: `fromClientError` in `apps/api/src/middleware/error-handler.ts:44` turns every 4xx into 400 `VALIDATION_ERROR`. An error that carries 404, 413, 415 or 429 from a source other than body-parser loses its real status and code (BP-045). No such source exists today. Fix: keep 404/413/415/429 with their matching code and fixed text, and use 400 only for the rest. TASK-037 at the latest, when it re-checks every route's errors.
 - [nit] TASK-005: `fieldPath` in `apps/api/src/middleware/validate.ts:46` echoes every numeric path segment, so the numeric keys of a `z.record(z.number(), ...)` would show up in `fields`. Fix: echo numbers only under a `ZodArray` or `ZodTuple`, otherwise write `*`.
-- [nit] TASK-005: `unwrap` in `validate.ts:22` doesn't follow unions, discriminated unions, `ZodLazy`, `ZodCatch` or tuples, so errors inside them report `body.*` instead of the field. That's safe but vague. TASK-011 owns extending the walk (accepted 2026-11-25), since it's the first route that parses a union body. `hardening.test.ts` now pins today's `body.*` output for a union body (TASK-008), so TASK-011 updates that test.
 - [nit] TASK-005: `error-handler.ts:75` calls `res.end()` after a mid-stream failure, so the client sees the truncated chunked body as complete. `res.destroy()` would signal the failure. Criterion 6 says "ends", so the owner decides.
 - [note] TASK-005: the owner added a root `.gitattributes` (`* text=auto eol=lf`) on `feat/api-hardening` to fix local CRLF lint failures. It isn't TASK-005 work, so give it its own `chore:` commit. On 2026-11-25 Claude deleted the 19 affected files, which had no local changes, and restored them from git so they're LF on disk, and `npm run lint` now passes. Other existing clones need a fresh checkout to pick up LF (`git rm --cached -r . && git reset --hard`, only with a clean tree).
 - [note] TASK-005: `middleware/request-log.ts` captures the route pattern by putting an accessor on `req.route`. Express resets `req.baseUrl` before an error reaches the last handler, so reading the pattern at the end would lose the mount path. This relies on Express assigning `req.route` when a route matches. Tests cover it, so an Express upgrade that breaks it shows up as a failing test.
@@ -110,4 +101,4 @@ TASK-011 — Question bank API for multiple choice and true/false. Stories and d
 
 ## Next Step
 
-`/guide-task TASK-011`; its criteria already cover extending `validate.ts`'s union walk and keeping `updated_at` current (`.$onUpdate` or the service) (see the TASK-005 and TASK-007 entries). Still open from TASK-006: confirm `Secret scan` fails on a throwaway branch with a fabricated token, and that CI is green on `main`.
+`/validate-task TASK-011`. Still open from TASK-006: confirm `Secret scan` fails on a throwaway branch with a fabricated token, and that CI is green on `main`.

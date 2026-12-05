@@ -50,6 +50,12 @@ Each section cites the TASK IDs that build the feature. Limits used below come f
 | Questions per test, answers per submit | at most 100 | |
 | Option ids per answer | at most 10 | |
 
+**API behavior (TASK-011):**
+
+- A `PUT` sends the whole question, so leaving out `points` stores 1, the create default, not the old value.
+- Known limit: the bank list returns every live question, newest first (`created_at`, then `id`), with no pagination and no size cap.
+- The list response is `{ questions: [...] }`. One corrupt stored question makes the whole list a 500, by decision.
+
 ## Question bank: short-answer and multiple-answer questions (TASK-024, TASK-025)
 
 **Definition of done:** A teacher can create and edit short-answer questions with one or more accepted answers and multiple-answer questions with several correct options.

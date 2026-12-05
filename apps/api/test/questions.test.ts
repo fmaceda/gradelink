@@ -213,6 +213,133 @@ describe("/api/teacher/questions", () => {
     );
   });
 
+  // Each cap at its limit and one past it, through the route (the shared tests cover the schemas).
+  describe("caps", () => {
+    function optionsOf(count: number) {
+      return Array.from({ length: count }, (_, index) => ({
+        text: `Option ${index}`,
+        isCorrect: index === 0,
+      }));
+    }
+
+    it.each([
+      ["a 1000-character prompt", { prompt: "x".repeat(1000) }],
+      [
+        "a 200-character option",
+        {
+          options: [
+            { text: "y".repeat(200), isCorrect: true },
+            { text: "z", isCorrect: false },
+          ],
+        },
+      ],
+      ["10 options", { options: optionsOf(10) }],
+      ["2 options", { options: optionsOf(2) }],
+      ["1000 points", { points: 1000 }],
+    ])("accepts %s", async (_label, overrides) => {
+      const question = await createdQuestion(multipleChoiceBody(overrides));
+
+      const row = await storedRow(question.id);
+      expect(row.prompt).toBe(question.prompt);
+      expect(row.options).toEqual(question.options);
+      expect(row.points).toBe(question.points);
+    });
+
+    it("stores a trimmed prompt at its full 1000 characters", async () => {
+      const question = await createdQuestion(
+        multipleChoiceBody({ prompt: ` ${"x".repeat(1000)} ` }),
+      );
+
+      expect(question.prompt).toHaveLength(1000);
+    });
+
+    it.each([
+      ["a 1001-character prompt", { prompt: "x".repeat(1001) }, "body.prompt"],
+      [
+        "a 201-character option",
+        {
+          options: [
+            { text: "y".repeat(201), isCorrect: true },
+            { text: "z", isCorrect: false },
+          ],
+        },
+        "body.options.0.text",
+      ],
+      ["11 options", { options: optionsOf(11) }, "body.options"],
+      ["1 option", { options: optionsOf(1) }, "body.options"],
+      ["1000.01 points", { points: 1000.01 }, "body.points"],
+      [
+        "no correct option",
+        {
+          options: [
+            { text: "4", isCorrect: false },
+            { text: "7", isCorrect: false },
+          ],
+        },
+        "body.options",
+      ],
+    ])("rejects %s without storing anything", async (_label, overrides, field) => {
+      const before = await rowCount();
+
+      const error = await validationError(await create(multipleChoiceBody(overrides)));
+
+      expect(Object.keys(error.fields ?? {})).toEqual([field]);
+      expect(await rowCount()).toBe(before);
+    });
+  });
+
+  // Escaping is the UI's job (TASK-012). The API stores and returns the text unchanged, as JSON.
+  describe("HTML in text", () => {
+    const html = "<img src=x onerror=alert(1)>";
+
+    it("stores and returns a prompt and an option as literal text", async () => {
+      const response = await create(
+        multipleChoiceBody({
+          prompt: html,
+          options: [
+            { text: html, isCorrect: true },
+            { text: "plain", isCorrect: false },
+          ],
+        }),
+      );
+
+      expect(response.status).toBe(201);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      const question = teacherQuestionSchema.parse(await response.json());
+      expect(question.prompt).toBe(html);
+      expect(question.options[0]?.text).toBe(html);
+      const row = await storedRow(question.id);
+      expect(row.prompt).toBe(html);
+      expect(row.options[0]?.text).toBe(html);
+    });
+  });
+
+  describe("error fields", () => {
+    it("names every bad field without echoing any submitted value", async () => {
+      const marker = "fabricated-marker-41c7";
+
+      const error = await validationError(
+        await create(
+          multipleChoiceBody({
+            prompt: marker.repeat(50),
+            options: [
+              { text: marker.repeat(10), isCorrect: true },
+              { text: "7", isCorrect: false },
+            ],
+            extra: marker,
+          }),
+        ),
+      );
+
+      expect(Object.keys(error.fields ?? {}).sort()).toEqual([
+        "body",
+        "body.options.0.text",
+        "body.prompt",
+      ]);
+      expect(JSON.stringify(error)).not.toContain(marker);
+    });
+  });
+
   describe("GET /:id", () => {
     it("returns the teacher's own question, without archivedAt", async () => {
       const created = await createdQuestion(multipleChoiceBody({ points: 0.5 }));

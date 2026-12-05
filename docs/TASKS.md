@@ -394,7 +394,7 @@ Service and `/api/teacher/questions` routes: create, list, get, update, scoped b
 - an omitted `points` on PUT stores 1
 - true/false options fixed
 
-- [ ] Implement
+- [x] Implement
 - [ ] Test
 - [ ] Review
 - [ ] Complete
