@@ -253,6 +253,153 @@ describe("/api/teacher/questions", () => {
     });
   });
 
+  describe("PUT /:id", () => {
+    function update(id: string, body: unknown) {
+      return teachers.a.request({ method: "PUT", path: `${PATH}/${id}`, body });
+    }
+
+    async function updatedQuestion(id: string, body: unknown) {
+      const response = await update(id, body);
+      expect(response.status).toBe(200);
+      return teacherQuestionSchema.parse(await response.json());
+    }
+
+    it("replaces the prompt, options, correct answer and points", async () => {
+      const created = await createdQuestion(multipleChoiceBody({ points: 2 }));
+
+      const updated = await updatedQuestion(
+        created.id,
+        multipleChoiceBody({
+          prompt: "Which is an even number?",
+          options: [
+            { text: "3", isCorrect: false },
+            { text: "8", isCorrect: true },
+          ],
+          points: 4,
+        }),
+      );
+
+      expect(updated).toMatchObject({
+        id: created.id,
+        type: "multiple_choice",
+        prompt: "Which is an even number?",
+        options: [
+          { id: "a", text: "3" },
+          { id: "b", text: "8" },
+        ],
+        answerKey: { correctOptionIds: ["b"] },
+        points: 4,
+      });
+      const row = await storedRow(created.id);
+      expect(row).toMatchObject({
+        prompt: updated.prompt,
+        options: updated.options,
+        answerKey: updated.answerKey,
+        points: 4,
+      });
+    });
+
+    // TASK-011 decision: option ids are regenerated from the new positions on every edit.
+    it("gives reordered options the ids of their new positions", async () => {
+      const created = await createdQuestion(multipleChoiceBody());
+
+      const updated = await updatedQuestion(
+        created.id,
+        multipleChoiceBody({
+          options: [
+            { text: "9", isCorrect: false },
+            { text: "4", isCorrect: false },
+            { text: "7", isCorrect: true },
+          ],
+        }),
+      );
+
+      expect(updated.options).toEqual([
+        { id: "a", text: "9" },
+        { id: "b", text: "4" },
+        { id: "c", text: "7" },
+      ]);
+      expect(updated.answerKey).toEqual({ correctOptionIds: ["c"] });
+    });
+
+    // TASK-011 decision: a PUT is the whole question, so a left-out points is the create default.
+    it("stores 1 when points is left out", async () => {
+      const created = await createdQuestion(multipleChoiceBody({ points: 3 }));
+
+      const updated = await updatedQuestion(created.id, multipleChoiceBody());
+
+      expect(updated.points).toBe(1);
+      expect((await storedRow(created.id)).points).toBe(1);
+    });
+
+    it("changes a true/false answer and keeps the fixed options", async () => {
+      const created = await createdQuestion(trueFalseBody({ correctOptionId: "false" }));
+
+      const updated = await updatedQuestion(created.id, trueFalseBody({ correctOptionId: "true" }));
+
+      expect(updated.options).toEqual([
+        { id: "true", text: "True" },
+        { id: "false", text: "False" },
+      ]);
+      expect(updated.answerKey).toEqual({ correctOptionIds: ["true"] });
+    });
+
+    it("rejects a type change with a type field error and leaves the question as it was", async () => {
+      const created = await createdQuestion(multipleChoiceBody());
+      const before = await storedRow(created.id);
+
+      const error = await validationError(await update(created.id, trueFalseBody()));
+
+      expect(Object.keys(error.fields ?? {})).toEqual(["body.type"]);
+      expect(JSON.stringify(error)).not.toContain("true_false");
+      expect(await storedRow(created.id)).toEqual(before);
+    });
+
+    // Fixed past dates, so the check holds whatever the database and test clocks say.
+    it("moves updatedAt forward and keeps createdAt", async () => {
+      const row = await insertQuestion(teachers.a.id, { createdAt: day(1), updatedAt: day(1) });
+
+      const updated = await updatedQuestion(row.id, trueFalseBody());
+
+      expect(updated.createdAt).toBe(day(1).toISOString());
+      expect(new Date(updated.updatedAt).getTime()).toBeGreaterThan(day(1).getTime());
+      const stored = await storedRow(row.id);
+      expect(stored.createdAt).toEqual(day(1));
+      expect(stored.updatedAt.getTime()).toBeGreaterThan(day(1).getTime());
+    });
+
+    it("answers an archived id exactly like a missing one, and leaves it alone", async () => {
+      const archived = await insertQuestion(teachers.a.id, { archivedAt: new Date() });
+      const before = await storedRow(archived.id);
+
+      const archivedResponse = await update(archived.id, trueFalseBody({ prompt: "Changed" }));
+      const missingResponse = await update(randomUUID(), trueFalseBody({ prompt: "Changed" }));
+
+      expect(archivedResponse.status).toBe(404);
+      expect(missingResponse.status).toBe(404);
+      expect(await archivedResponse.text()).toBe(await missingResponse.text());
+      expect(await storedRow(archived.id)).toEqual(before);
+    });
+
+    it("rejects an id that isn't a uuid", async () => {
+      const error = await validationError(await update("not-a-uuid", trueFalseBody()));
+
+      expect(Object.keys(error.fields ?? {})).toEqual(["params.id"]);
+    });
+
+    it("rejects an unknown field and leaves the question as it was", async () => {
+      const created = await createdQuestion(multipleChoiceBody());
+      const before = await storedRow(created.id);
+
+      const error = await validationError(
+        await update(created.id, multipleChoiceBody({ teacher_id: teachers.b.id })),
+      );
+
+      expect(error.fields).toEqual({ body: "Contains an unexpected field." });
+      expect(await storedRow(created.id)).toEqual(before);
+    });
+  });
+
   // Each list test gets its own teachers, so the bank starts empty and exact lists can be compared.
   describe("GET /", () => {
     async function listIds(teacher: TeacherPair["a"]) {
@@ -337,6 +484,21 @@ describe("/api/teacher/questions", () => {
 
       expect(response.status).toBe(401);
       expect(errorBodySchema.parse(await response.json()).error.code).toBe("UNAUTHENTICATED");
+    });
+
+    it("answers 401 to an update and changes nothing", async () => {
+      const row = await insertQuestion(teachers.a.id);
+      const before = await storedRow(row.id);
+
+      const response = await fetch(`${server.url}${PATH}/${row.id}`, {
+        method: "PUT",
+        headers: { origin: env.BETTER_AUTH_URL, "content-type": "application/json" },
+        body: JSON.stringify(trueFalseBody({ prompt: "Changed" })),
+      });
+
+      expect(response.status).toBe(401);
+      expect(errorBodySchema.parse(await response.json()).error.code).toBe("UNAUTHENTICATED");
+      expect(await storedRow(row.id)).toEqual(before);
     });
 
     it("answers 401 to a create and stores nothing", async () => {

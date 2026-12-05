@@ -105,8 +105,13 @@ function createdAt() {
   return timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 }
 
+// Kept current by Drizzle on every update (TASK-011, closing a TASK-007 issue). It uses the
+// database clock, the same one that sets created_at.
 function updatedAt() {
-  return timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+  return timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => sql`now()`);
 }
 
 export const questions = pgTable(

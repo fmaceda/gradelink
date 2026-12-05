@@ -1,9 +1,14 @@
-import { createQuestionBodySchema, uuidSchema } from "@gradelink/shared";
+import { createQuestionBodySchema, updateQuestionBodySchema, uuidSchema } from "@gradelink/shared";
 import { Router } from "express";
 import { z } from "zod";
 import { currentTeacherId } from "../../middleware/require-teacher.ts";
 import { validated } from "../../middleware/validate.ts";
-import { createQuestion, getQuestion, listQuestions } from "../../services/questions.ts";
+import {
+  createQuestion,
+  getQuestion,
+  listQuestions,
+  updateQuestion,
+} from "../../services/questions.ts";
 
 const noParams = z.strictObject({});
 const noQuery = z.strictObject({});
@@ -46,6 +51,18 @@ export function createQuestionsRouter(): Router {
         const teacherId = currentTeacherId(res);
         const createdQuestion = await createQuestion(teacherId, body);
         res.status(201).json(createdQuestion);
+      },
+    ),
+  );
+
+  router.put(
+    "/:id",
+    validated(
+      { body: updateQuestionBodySchema, params: byId, query: noQuery },
+      async ({ body, params }, _req, res) => {
+        const teacherId = currentTeacherId(res);
+        const updatedQuestion = await updateQuestion(teacherId, params.id, body);
+        res.json(updatedQuestion);
       },
     ),
   );
