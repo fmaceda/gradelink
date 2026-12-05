@@ -10,7 +10,7 @@ pull the next task into "Current Task."
 
 ## Current Status
 
-TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in PR #12. TASK-011 is implemented (guided) and awaits validation. All 265 API tests, 55 web tests, 137 shared tests, lint, typecheck and build pass with local Postgres running; the e2e tests weren't re-run.
+TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in PR #12. TASK-011 passed validation with notes on 2026-12-04 and is committed on `feat/question-bank-api` (not pushed, no PR yet). TASK-012 is next. All 265 API tests, 55 web tests, 137 shared tests, lint, typecheck and build pass with local Postgres running; the e2e tests weren't re-run.
 
 ## Completed
 
@@ -25,13 +25,21 @@ TASK-010 passed validation with notes on 2026-11-26 and was merged to `main` in 
 - TASK-007 — Core database schema and first migration
 - TASK-009 — requireTeacher, teacher-scoping helpers, and the two-teacher test harness
 - TASK-010 — Teacher sign-in, create-account, and app shell (web)
+- TASK-011 — Question bank API for multiple choice and true/false
 
 ## Current Task
 
-TASK-011 — Question bank API for multiple choice and true/false. Implemented; awaiting `/validate-task TASK-011`.
+TASK-012 — Question bank UI (list and editor). Stories and acceptance criteria are saved in TASKS.md. Not started.
 
 ## Known Issues
 
+- [minor] TASK-011: the "accepts %s" cap cases in `apps/api/test/questions.test.ts:~236` compare the stored row with the response, which both come from the service, never with the submitted value. A service that clamped or truncated would pass, and "10 options", "2 options" and "1000 points" assert no count or value. Fix: assert `options` length, `points === 1000` and the prompt length against the input.
+- [minor] TASK-011: by decision, one corrupt row makes the list a 500, and the teacher can't find the bad row's id to fix it (GET by id is a 500 too, and there's no archive until TASK-029). The bank also has no size cap or pagination, so the list and its per-row parse grow without bound. TASK-029 or TASK-037 decides on a per-teacher cap or pagination.
+- [nit] TASK-011: `updateQuestion` (`services/questions.ts:~138`) uses a transaction for a single statement, for the same read-back rollback as `createQuestion`, but has no comment saying why. Add one line.
+- [nit] TASK-011: the type-change test (`questions.test.ts:~474`) only checks that `"true_false"` isn't in the error. Pin `error.fields` with `toEqual`, as the unknown-field tests do.
+- [nit] TASK-011: the corrupt-row test waits on the log text `unhandled (ZodError)`, so it depends on `errorHandler`'s log format. Accepted coupling; change both together.
+- [nit] TASK-011: the `chore: biome upgraded` commit (`biome.json` `recommended` → `preset`) is on the TASK-011 branch, against RULES.md "one task per branch". It's one line and closes the TASK-001 nit; mention it in the PR. The step 3 commit puts the task ID in the subject rather than the body.
+- [nit] Docs gap (TASK-011): BEST_PRACTICES has no rule for keeping `updated_at` current (`$onUpdate` or the service), for what `validate.ts` may echo in field paths and how tests assert it, for list endpoints (pagination or caps), or that tests assert against the submitted value rather than a stored-versus-returned round trip.
 - [nit] TASK-011: the list tiebreak test (`questions.test.ts`, "breaks a created_at tie by id") inserts two tied rows, so without the `id` sort it still passes about one run in three. Insert five or more tied rows to make it reliable.
 - [nit] TASK-011: the rollback in `createQuestion` and `updateQuestion` (a row that fails the read-back parse) is only exercised by a temporary change, not by a committed test. A valid body can't produce a corrupt row through HTTP.
 - [minor] TASK-010: `express.static` in `apps/api/src/app.ts:77` still serves `/index.html` as a file, with the raw `__CSP_NONCE__` placeholder and no `Cache-Control: no-cache`. A visit to `/index.html` loads the SPA with a nonce that matches nothing, so the scroll lock is blocked again. Not a security hole. Fix: send `/index.html` to the templated handler before the static middleware, and add a test next to the nonce test in `app.test.ts`.
@@ -95,10 +103,9 @@ TASK-011 — Question bank API for multiple choice and true/false. Implemented; 
 - [nit] TASK-002: `apps/api/test/db.test.ts:17` only restates the pool constant.
 - [nit] TASK-002: the `test` and `db:*` scripts in `apps/api/package.json` use direct paths into the root `node_modules`, which depend on workspace hoisting.
 - [minor] TASK-001: `docs/STACK.md` records the Biome exclusions of `.claude` and Markdown without the reason. Add it, and check that no `.claude` JSON needs formatting.
-- [nit] TASK-001: `biome.json` uses the deprecated `linter.rules.recommended`, with no owner for running `biome migrate`.
 - [nit] TASK-001: `apps/api/test/smoke.test.ts:19` ignores any error from `server.close`.
 - [note] TASK-002: local Postgres (now `compose.yaml`) and CI both use `postgres:17`, a floating minor tag. Railway's major version is unconfirmed; align all three once TASK-039 confirms it.
 
 ## Next Step
 
-`/validate-task TASK-011`. Still open from TASK-006: confirm `Secret scan` fails on a throwaway branch with a fabricated token, and that CI is green on `main`.
+Push `feat/question-bank-api` and open the PR for TASK-011 when you're ready. Then `/guide-task TASK-012` or `/implement-task TASK-012`. Still open from TASK-006: confirm `Secret scan` fails on a throwaway branch with a fabricated token, and that CI is green on `main`.

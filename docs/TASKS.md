@@ -395,9 +395,9 @@ Service and `/api/teacher/questions` routes: create, list, get, update, scoped b
 - true/false options fixed
 
 - [x] Implement
-- [ ] Test
-- [ ] Review
-- [ ] Complete
+- [x] Test
+- [x] Review
+- [x] Complete
 
 ### TASK-012: Question bank UI (list and editor)
 
