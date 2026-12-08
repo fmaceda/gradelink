@@ -1,5 +1,5 @@
 # Local development services. Start: `docker compose up -d`. Stop: `docker compose down`.
-# Wipe the data too: `docker compose down -v`.
+# Wipe the data too: `docker compose down -v`. Postgres alone: `docker compose up -d postgres`.
 #
 # The app itself runs outside Docker (`npm run dev:api` / `npm run dev:web`); this file only
 # provides what it depends on. Point the root .env at it with:
@@ -29,5 +29,29 @@ services:
       retries: 10
     restart: unless-stopped
 
+  pgadmin:
+    # Database browser at http://localhost:5050 (set PGADMIN_PORT to change it). Runs in
+    # desktop mode, so there's no pgAdmin login. The "GradeLink (local)" server is preloaded
+    # from docker/pgadmin/servers.json; the first connect asks for the Postgres password above
+    # (tick "Save password"). The email and password below are throwaway values pgAdmin's image
+    # requires even in desktop mode.
+    image: dpage/pgadmin4:9
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@gradelink.example
+      PGADMIN_DEFAULT_PASSWORD: pgadmin-local-throwaway
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      # Loopback only, like Postgres.
+      - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  pgadmin-data:
